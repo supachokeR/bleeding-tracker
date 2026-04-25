@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>บันทึกปริมาณเลือดที่ออก</title>
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+  <!-- Lucide icons via CDN -->
+  <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
+  <style>
+    body { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; }
+  </style>
+</head>
+<body class="bg-gray-100">
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect } = React;
+
+    // Lucide icon wrapper
+    const Icon = ({ name, size = 24, className = '' }) => {
+      const ref = React.useRef(null);
+      useEffect(() => {
+        if (ref.current && window.lucide) {
+          ref.current.innerHTML = '';
+          const icon = window.lucide.createElement(name);
+          if (icon) {
+            icon.setAttribute('width', size);
+            icon.setAttribute('height', size);
+            if (className) icon.setAttribute('class', className);
+            ref.current.appendChild(icon);
+          }
+        }
+      }, [name, size, className]);
+      return <span ref={ref} style={{display:'inline-flex',alignItems:'center'}}></span>;
+    };
+
+    const LEVELS = [
+      { value: 1, label: 'มาน้อยมาก', color: 'text-rose-300' },
+      { value: 2, label: 'มาน้อย', color: 'text-rose-400' },
+      { value: 3, label: 'ปานกลาง', color: 'text-rose-500' },
+      { value: 4, label: 'มามาก', color: 'text-rose-600' },
+      { value: 5, label: 'มามากที่สุด', color: 'text-rose-700' }
+    ];
+
+    function App() {
+      const loadInitialState = () => {
+        const saved = localStorage.getItem('periodTrackerData');
+        if (saved) {
+          try {
+            const parsed = JSON.parse(saved);
+            return {
+              sessionStarted: parsed.sessionStarted || false,
+              startTime: parsed.startTime ? new Date(parsed.startTime) : null,
+              records: parsed.records ? parsed.records.map(r => ({
+                ...r,
+                expectedTime: new Date(r.expectedTime),
+                actualTime: r.actualTime ? new Date(r.actualTime) : null
+              })) : []
+            };
+          } catch (e) {
+            return null;
+          }
+        }
+        return null;
+      };
+
+      const initialState = loadInitialState();
+
+      const [sessionStarted, setSessionStarted] = useState(initialState?.sessionStarted || false);
+      const [startTime, setStartTime] = useState(initialState?.startTime || null);
+      const [records, setRecords] = useState(initialState?.records || []);
+      const [currentTime, setCurrentTime] = useState(new Date());
+      const [showInstallModal, setShowInstallModal] = useState(false);
+
+      useEffect(() => {
+        const dataToSave = {
+          sessionStarted,
+          startTime: startTime ? startTime.toISOString() : null,
+          records
+        };
+        localStorage.setItem('periodTrackerData', JSON.stringify(dataToSave));
+      }, [sessionStarted, startTime, records]);
+
+      useEffect(() => {
+        const timer = setInterval(() => setCurrentTime(new Date()), 60000);
+        return () => clearInterval(timer);
+      }, []);
+
+      const formatTimeForInput = (date) => {
+        if (!date) return '';
+        const d = new Date(date);
+        return String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0');
+      };
+
+      const formatDateForInput = (date) => {
+        if (!date) return '';
+        const d = new Date(date);
+        return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+      };
+
+      const handleStartDateChange = (e) => {
+        const dateStr = e.target.value;
+        if (!dateStr || !startTime) return;
+        const [year, month, day] = dateStr.split('-');
+        const newDate = new Date(startTime);
+        newDate.setFullYear(parseInt(year,10), parseInt(month,10)-1, parseInt(day,10));
+        setStartTime(newDate);
+        setRecords(prev => prev.map((rec, i) => ({
+          ...rec,
+          expectedTime: new Date(newDate.getTime() + i * 60 * 60 * 1000)
+        })));
+      };
+
+      const handleStartTimeChange = (e) => {
+        const timeStr = e.target.value;
+        if (!timeStr || !startTime) return;
+        const [hours, minutes] = timeStr.split(':');
+        const newDate = new Date(startTime);
+        newDate.setHours(parseInt(hours,10), parseInt(minutes,10), 0, 0);
+        setStartTime(newDate);
+        setRecords(prev => prev.map((rec, i) => ({
+          ...rec,
+          expectedTime: new Date(newDate.getTime() + i * 60 * 60 * 1000)
+        })));
+      };
+
+      const handleExpectedTimeChange = (recordId, timeString) => {
+        if (!timeString) return;
+        setRecords(prev => prev.map(rec => {
+          if (rec.id === recordId) {
+            const [hours, minutes] = timeString.split(':');
+            const newTime = new Date(rec.expectedTime);
+            newTime.setHours(parseInt(hours,10), parseInt(minutes,10), 0, 0);
+            return { ...rec, expectedTime: newTime };
+          }
+          return rec;
+        }));
+      };
+
+      const handleActualTimeChange = (recordId, timeString) => {
+        if (!timeString) return;
+        setRecords(prev => prev.map(rec => {
+          if (rec.id === recordId) {
+            const [hours, minutes] = timeString.split(':');
+            const newTime = rec.actualTime ? new Date(rec.actualTime) : new Date();
+            newTime.setHours(parseInt(hours,10), parseInt(minutes,10), 0, 0);
+            return { ...rec, actualTime: newTime };
+          }
+          return rec;
+        }));
+      };
+
+      const startSession = () => {
+        const now = new Date();
+        setStartTime(now);
+        setSessionStarted(true);
+        const initialRecords = Array.from({ length: 6 }).map((_, i) => ({
+          id: i + 1,
+          expectedTime: new Date(now.getTime() + i * 60 * 60 * 1000),
+          actualTime: null,
+          volume: 0
+        }));
+        setRecords(initialRecords);
+      };
+
+      const handlePadClick = (recordId) => {
+        setRecords(prev => prev.map(rec => {
+          if (rec.id === recordId) {
+            const nextVolume = rec.volume === 5 ? 0 : rec.volume + 1;
+            return {
+              ...rec,
+              volume: nextVolume,
+              actualTime: nextVolume === 0 ? null : (rec.actualTime || new Date())
+            };
+          }
+          return rec;
+        }));
+      };
+
+      const resetSession = () => {
+        if (window.confirm('คุณต้องการรีเซ็ตและเริ่มการบันทึกใหม่ทั้งหมดหรือไม่?')) {
+          setSessionStarted(false);
+          setStartTime(null);
+          setRecords([]);
+          localStorage.removeItem('periodTrackerData');
+        }
+      };
+
+      const handleSaveImage = async () => {
+        if (!window.html2canvas) { alert('กำลังโหลดระบบบันทึกภาพ กรุณารอสักครู่...'); return; }
+        const buttonsToHide = document.getElementById('action-buttons');
+        if (buttonsToHide) buttonsToHide.style.display = 'none';
+        try {
+          const element = document.getElementById('app-capture-area');
+          const canvas = await window.html2canvas(element, { scale: 2, backgroundColor: '#fff1f2', useCORS: true });
+          const image = canvas.toDataURL('image/png');
+          const link = document.createElement('a');
+          link.href = image;
+          link.download = `period-tracker-${formatDateForInput(new Date())}.png`;
+          link.click();
+        } catch (err) {
+          alert('เกิดข้อผิดพลาดในการบันทึกภาพ');
+        } finally {
+          if (buttonsToHide) buttonsToHide.style.display = 'flex';
+        }
+      };
+
+      const completedCount = records.filter(r => r.volume > 0).length;
+
+      return (
+        <div className="min-h-screen bg-gradient-to-br from-rose-50 to-pink-100 py-6 px-4 text-gray-800">
+          <div id="app-capture-area" className="max-w-md mx-auto bg-white rounded-3xl shadow-xl overflow-hidden border border-rose-100">
+
+            {/* Header */}
+            <div className="bg-rose-500 p-6 text-white text-center relative overflow-hidden">
+              <div className="absolute top-0 right-0 p-4 opacity-20">
+                <svg width="80" height="80" viewBox="0 0 24 24" fill="white" xmlns="http://www.w3.org/2000/svg">
+                  <path d="M12 2C12 2 5 10 5 15a7 7 0 0 0 14 0c0-5-7-13-7-13z"/>
+                </svg>
+              </div>
+              <h1 className="text-2xl font-bold mb-2 relative z-10 flex items-center justify-center gap-2">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="white" xmlns="http://www.w3.org/2000/svg" className="inline">
+                  <path d="M12 2C12 2 5 10 5 15a7 7 0 0 0 14 0c0-5-7-13-7-13z"/>
+                </svg>
+                บันทึกปริมาณเลือดที่ออก
+              </h1>
+              <p className="text-rose-100 text-sm relative z-10">ติดตามปริมาณทุก 1 ชั่วโมง (6 ครั้ง)</p>
+            </div>
+
+            <div className="p-5">
+              {!sessionStarted ? (
+                <div className="text-center py-10">
+                  <div className="bg-rose-100 w-24 h-24 rounded-full flex items-center justify-center mx-auto mb-6">
+                    <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#f43f5e" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><circle cx="12" cy="16" r="2"/><path d="M12 14v-2"/>
+                    </svg>
+                  </div>
+                  <h2 className="text-xl font-semibold mb-4 text-gray-700">เริ่มการติดตามใหม่</h2>
+                  <p className="text-gray-500 mb-8 text-sm px-4">
+                    ระบบจะสร้างตารางการบันทึกล่วงหน้า 6 ครั้ง โดยเว้นระยะห่างครั้งละ 1 ชั่วโมง เริ่มนับจากเวลาปัจจุบัน
+                  </p>
+                  <button
+                    onClick={startSession}
+                    className="w-full bg-rose-500 hover:bg-rose-600 text-white font-bold py-4 rounded-2xl shadow-lg transition-transform transform hover:scale-[1.02] active:scale-95 flex items-center justify-center gap-2 text-lg"
+                  >
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>
+                    </svg>
+                    เริ่มบันทึกตอนนี้
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-6">
+                  {/* Progress Summary */}
+                  <div className="flex flex-col gap-3 bg-rose-50 p-4 rounded-2xl border border-rose-100">
+                    <div className="flex items-center justify-between">
+                      <div className="flex flex-col items-start">
+                        <p className="text-sm text-gray-500 font-medium mb-1">วันที่บันทึก</p>
+                        <input
+                          type="date"
+                          value={formatDateForInput(startTime)}
+                          onChange={handleStartDateChange}
+                          className="bg-white border border-rose-200 rounded-lg px-2 py-1 text-sm font-bold text-gray-700 outline-none w-full max-w-[140px] cursor-pointer hover:border-rose-400 transition-colors"
+                        />
+                      </div>
+                      <div className="text-right flex flex-col items-end">
+                        <p className="text-sm text-gray-500 font-medium mb-1">เริ่มเมื่อ</p>
+                        <input
+                          type="time"
+                          value={formatTimeForInput(startTime)}
+                          onChange={handleStartTimeChange}
+                          className="bg-white border border-rose-200 rounded-lg px-2 py-1 text-sm font-bold text-rose-600 outline-none w-full max-w-[100px] text-center cursor-pointer hover:border-rose-400 transition-colors"
+                        />
+                      </div>
+                    </div>
+                    <div className="border-t border-rose-200/50 pt-2 flex items-center justify-between">
+                      <p className="text-sm text-gray-500 font-medium">ความคืบหน้า</p>
+                      <p className="text-lg font-bold text-rose-600">{completedCount} / 6 ครั้ง</p>
+                    </div>
+                  </div>
+
+                  {/* Records Grid */}
+                  <div className="grid grid-cols-2 gap-3">
+                    {records.map((record) => {
+                      const isCompleted = record.volume > 0;
+                      const currentLevelInfo = isCompleted ? LEVELS[record.volume - 1] : null;
+                      const isDue = !isCompleted && currentTime >= record.expectedTime;
+
+                      return (
+                        <div
+                          key={record.id}
+                          className={`p-3 rounded-2xl border-2 transition-all duration-300 flex flex-col justify-between ${
+                            isCompleted
+                              ? 'border-rose-200 bg-rose-50/50'
+                              : isDue
+                                ? 'border-orange-300 bg-orange-50 shadow-md shadow-orange-100/50'
+                                : 'border-gray-100 bg-white'
+                          }`}
+                        >
+                          <div className="flex flex-col mb-2 border-b border-gray-100/50 pb-2">
+                            <h3 className="font-bold flex items-center gap-1.5 text-gray-700 mb-2 text-sm">
+                              <span className={`w-5 h-5 rounded-full text-[10px] flex items-center justify-center text-white ${isCompleted ? 'bg-rose-500' : 'bg-gray-300'}`}>
+                                {record.id}
+                              </span>
+                              ครั้งที่ {record.id}
+                            </h3>
+                            <div className="text-left flex flex-col items-start gap-1 w-full">
+                              <div className="text-[10px] text-gray-500 font-medium flex items-center justify-between w-full">
+                                <div className="flex items-center gap-1">
+                                  <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                                  กำหนด:
+                                </div>
+                                <input
+                                  type="time"
+                                  value={formatTimeForInput(record.expectedTime)}
+                                  onChange={(e) => handleExpectedTimeChange(record.id, e.target.value)}
+                                  className="bg-gray-100 border border-gray-200 rounded px-1 py-0.5 outline-none cursor-pointer hover:bg-gray-200 transition-colors text-center w-[72px] text-[10px]"
+                                />
+                              </div>
+                              {isCompleted && (
+                                <div className="text-[10px] text-rose-600 font-bold flex items-center justify-between w-full bg-rose-100 px-1 py-0.5 rounded">
+                                  <div className="flex items-center gap-1">
+                                    <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+                                    บันทึก:
+                                  </div>
+                                  <input
+                                    type="time"
+                                    value={formatTimeForInput(record.actualTime)}
+                                    onChange={(e) => handleActualTimeChange(record.id, e.target.value)}
+                                    className="bg-white/50 border border-rose-200 rounded px-1 text-rose-700 font-bold outline-none cursor-pointer hover:bg-white transition-colors text-center w-[60px] text-[10px]"
+                                  />
+                                </div>
+                              )}
+                              {!isCompleted && isDue && (
+                                <span className="text-[10px] text-orange-600 font-bold flex items-center justify-center gap-1 w-full bg-orange-100 py-0.5 rounded mt-1">
+                                  <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                                  ถึงเวลาแล้ว
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Sanitary Pad */}
+                          <div className="flex flex-col items-center mt-auto">
+                            <div
+                              onClick={() => handlePadClick(record.id)}
+                              className="relative w-16 h-28 cursor-pointer flex items-center justify-center hover:scale-105 transition-transform active:scale-95"
+                              title="แตะเพื่อเพิ่มปริมาณ"
+                            >
+                              <div className="absolute left-0 w-5 h-14 bg-white border-2 border-gray-200 rounded-l-full shadow-sm z-0"></div>
+                              <div className="absolute right-0 w-5 h-14 bg-white border-2 border-gray-200 rounded-r-full shadow-sm z-0"></div>
+                              <div className="absolute w-10 h-28 bg-white border-2 border-gray-200 rounded-full shadow-md z-10 overflow-hidden flex flex-col justify-center items-center">
+                                <div
+                                  className="absolute bg-rose-600 rounded-[40%] transition-all duration-300 ease-in-out"
+                                  style={{
+                                    width: record.volume > 0 ? `${50 + record.volume * 10}%` : '0%',
+                                    height: record.volume > 0 ? `${20 + record.volume * 15}%` : '0%',
+                                    opacity: record.volume > 0 ? 0.4 + (record.volume * 0.1) : 0,
+                                    filter: 'blur(1px)'
+                                  }}
+                                ></div>
+                                <div className="absolute w-5 h-20 border border-gray-100 rounded-full pointer-events-none"></div>
+                              </div>
+                            </div>
+
+                            <div className="h-8 mt-3 flex flex-col items-center justify-center w-full">
+                              {isCompleted ? (
+                                <span className={`text-[10px] font-bold px-2 py-1 rounded-full bg-rose-50 border border-rose-100 w-full text-center truncate ${currentLevelInfo?.color}`}>
+                                  ระดับ {record.volume} — {currentLevelInfo?.label}
+                                </span>
+                              ) : (
+                                <p className="text-[10px] text-gray-400 text-center animate-pulse leading-tight">
+                                  แตะเพื่อบันทึก
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Action Buttons */}
+                  <div id="action-buttons" className="pt-6 border-t border-rose-100 flex flex-col gap-3">
+                    <div className="flex gap-3">
+                      <button
+                        onClick={handleSaveImage}
+                        className="flex-1 py-3 flex items-center justify-center gap-2 bg-rose-100 text-rose-700 hover:bg-rose-200 rounded-xl transition-colors font-medium text-sm"
+                      >
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                        บันทึกเป็นรูป
+                      </button>
+                      <button
+                        onClick={() => setShowInstallModal(true)}
+                        className="flex-1 py-3 flex items-center justify-center gap-2 bg-rose-100 text-rose-700 hover:bg-rose-200 rounded-xl transition-colors font-medium text-sm"
+                      >
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+                        บันทึกหน้า Home
+                      </button>
+                    </div>
+                    <button
+                      onClick={resetSession}
+                      className="w-full py-3 flex items-center justify-center gap-2 text-gray-500 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition-colors font-medium text-sm"
+                    >
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 .49-3.5"/></svg>
+                      เริ่มรอบการบันทึกใหม่
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Install Modal */}
+          {showInstallModal && (
+            <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" style={{backdropFilter:'blur(4px)'}}>
+              <div className="bg-white rounded-3xl p-6 max-w-sm w-full shadow-2xl relative">
+                <button
+                  onClick={() => setShowInstallModal(false)}
+                  className="absolute right-4 top-4 text-gray-400 hover:text-gray-600 bg-gray-100 rounded-full p-1"
+                >
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                </button>
+                <div className="text-center mb-6 mt-2">
+                  <div className="bg-rose-100 w-16 h-16 rounded-2xl flex items-center justify-center mx-auto mb-4">
+                    <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#e11d48" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+                  </div>
+                  <h3 className="text-xl font-bold text-gray-800">บันทึกเป็นหน้า Home</h3>
+                  <p className="text-sm text-gray-500 mt-2">เพิ่มแอปนี้ไว้ที่หน้าจอมือถือของคุณ เพื่อให้เรียกใช้งานได้ง่ายขึ้น</p>
+                </div>
+                <div className="space-y-4 text-sm text-gray-700">
+                  <div className="bg-gray-50 p-4 rounded-xl border border-gray-100">
+                    <h4 className="font-bold mb-2">🍎 สำหรับ iOS (Safari)</h4>
+                    <ol className="list-decimal pl-5 space-y-1.5 text-gray-600">
+                      <li>แตะปุ่ม <b>แชร์ (Share)</b> ด้านล่างหน้าจอ</li>
+                      <li>เลื่อนลงและเลือก <b>"เพิ่มไปยังหน้าจอโฮม"</b><br/>(Add to Home Screen)</li>
+                    </ol>
+                  </div>
+                  <div className="bg-gray-50 p-4 rounded-xl border border-gray-100">
+                    <h4 className="font-bold mb-2">🤖 สำหรับ Android (Chrome)</h4>
+                    <ol className="list-decimal pl-5 space-y-1.5 text-gray-600">
+                      <li>แตะปุ่ม <b>เมนู 3 จุด</b> มุมขวาบน</li>
+                      <li>เลือก <b>"เพิ่มลงในหน้าจอหลัก"</b><br/>(Add to Home screen)</li>
+                    </ol>
+                  </div>
+                </div>
+                <button
+                  onClick={() => setShowInstallModal(false)}
+                  className="w-full mt-6 bg-gray-900 text-white font-bold py-3 rounded-xl hover:bg-gray-800 transition-colors"
+                >
+                  เข้าใจแล้ว
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
